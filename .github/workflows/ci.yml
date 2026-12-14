@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check-and-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: agentphone
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: agentphone_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agentphone"
+          --health-interval 2s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - name: Control API tests against real Postgres
+        run: pnpm --filter @agentphone/control-api test
+        env:
+          TEST_DATABASE_URL: postgres://agentphone:test@127.0.0.1:5432/agentphone_test
