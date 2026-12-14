@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AgentPhone call monitor</title>
+    <link rel="stylesheet" href="/monitor/style.css" />
+    <script src="/monitor/livekit-client.js" defer></script>
+    <script src="/monitor/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>Calls</h1>
+      <form id="sign-in" hidden>
+        <label for="token">API token</label>
+        <input id="token" type="password" autocomplete="off" placeholder="ap_live_…" required />
+        <button type="submit">Open</button>
+      </form>
+      <button id="sign-out" type="button" hidden>Forget token</button>
+    </header>
+    <p id="notice" role="status"></p>
+    <main hidden>
+      <section aria-labelledby="active-heading">
+        <h2 id="active-heading">Active</h2>
+        <ul id="calls"></ul>
+        <p id="no-calls">No calls right now.</p>
+      </section>
+      <section id="detail" aria-labelledby="detail-heading" hidden>
+        <h2 id="detail-heading"></h2>
+        <p id="detail-meta"></p>
+        <div class="actions">
+          <button id="listen" type="button">Listen</button>
+          <button id="takeover" type="button">Take over</button>
+          <button id="leave" type="button" hidden>Leave</button>
+          <button id="hangup" type="button" class="danger">Hang up</button>
+        </div>
+        <p id="live" role="status"></p>
+        <ol id="transcript"></ol>
+      </section>
+    </main>
+  </body>
+</html>
