@@ -1,0 +1,10 @@
+{$PUBLIC_DOMAIN} {
+	encode gzip
+	@private path /internal/* /livekit/webhook
+	respond @private 404
+	reverse_proxy 127.0.0.1:8080
+}
+
+{$LIVEKIT_DOMAIN} {
+	reverse_proxy 127.0.0.1:7880
+}

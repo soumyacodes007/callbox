@@ -1,0 +1,94 @@
+name: agentphone
+
+x-host: &host
+  network_mode: host
+  restart: unless-stopped
+
+services:
+  redis:
+    <<: *host
+    image: redis:7-alpine
+    command: ["redis-server", "--bind", "127.0.0.1", "--port", "6379", "--save", ""]
+
+  postgres:
+    <<: *host
+    image: postgres:17-alpine
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    environment:
+      POSTGRES_USER: agentphone
+      POSTGRES_DB: agentphone
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+
+  livekit:
+    <<: *host
+    image: livekit/livekit-server:latest
+    command: ["--config", "/etc/livekit.yaml"]
+    volumes:
+      - ./data/livekit.yaml:/etc/livekit.yaml:ro
+    depends_on: [redis]
+
+  livekit-sip:
+    <<: *host
+    image: livekit/sip:latest
+    command: ["--config", "/etc/sip.yaml"]
+    volumes:
+      - ./data/sip.yaml:/etc/sip.yaml:ro
+    depends_on: [redis, livekit]
+
+  recordings-init:
+    image: alpine:3
+    profiles: [recording]
+    command: ["sh", "-c", "chown 1001:0 /recordings && chmod 0755 /recordings"]
+    volumes: [./data/recordings:/recordings]
+
+  egress:
+    <<: *host
+    image: livekit/egress:latest
+    profiles: ["recording"]
+    cap_add: [SYS_ADMIN]
+    environment:
+      EGRESS_CONFIG_FILE: /etc/egress.yaml
+    volumes:
+      - ./data/egress.yaml:/etc/egress.yaml:ro
+      - ./data/recordings:/recordings
+    depends_on:
+      recordings-init: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+      livekit: { condition: service_started }
+
+  control-api:
+    <<: *host
+    build:
+      context: ..
+      dockerfile: apps/control-api/Dockerfile
+    env_file: ../.env
+    environment:
+      HOST: 127.0.0.1
+      PORT: "8080"
+      LIVEKIT_URL: ws://127.0.0.1:7880
+      DATABASE_URL: postgres://agentphone:${POSTGRES_PASSWORD}@127.0.0.1:5432/agentphone
+      RECORDINGS_DIR: /recordings
+    volumes:
+      - ./data/recordings:/recordings:ro
+    depends_on: [postgres, livekit]
+
+  voice-worker:
+    <<: *host
+    build:
+      context: ..
+      dockerfile: apps/voice-worker/Dockerfile
+    env_file: ../.env
+    environment:
+      LIVEKIT_URL: ws://127.0.0.1:7880
+      AGENTPHONE_CONTROL_URL: http://127.0.0.1:8080
+    depends_on: [control-api, livekit]
+
+  caddy:
+    <<: *host
+    image: caddy:2-alpine
+    env_file: ../.env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
