@@ -1,0 +1,98 @@
+name: agentphone-local
+
+x-env: &env
+  PUBLIC_DOMAIN: localhost
+  DATABASE_URL: postgres://agentphone:local@postgres:5432/agentphone
+  LIVEKIT_URL: ws://livekit:7880
+  LIVEKIT_PUBLIC_URL: ws://livekit:7880
+  RECORDING_MODE: ${RECORDING_MODE:-carrier}
+  LIVEKIT_API_KEY: devkey
+  LIVEKIT_API_SECRET: local-dev-secret-0123456789abcdefghij
+  VOBIZ_AUTH_ID: MA_LOCALTEST
+  VOBIZ_AUTH_TOKEN: local-not-a-real-token
+  VOBIZ_API_URL: http://127.0.0.1:9
+  VOBIZ_SIP_DOMAIN: callee
+  VOBIZ_SIP_USERNAME: local
+  VOBIZ_SIP_PASSWORD: local
+  VOBIZ_DEFAULT_NUMBER: "+918000000001"
+  AGENTPHONE_WORKER_SECRET: local-worker-secret-0123456789abcdef
+  AGENTPHONE_CONTROL_URL: http://control-api:8080
+  DIAL_ALLOWED_PREFIXES: "+91"
+  TRANSFER_METHOD: bridge
+  OWNER_NAME: Test Owner
+  GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+
+services:
+  redis:
+    image: redis:7-alpine
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: agentphone
+      POSTGRES_PASSWORD: local
+      POSTGRES_DB: agentphone
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "agentphone"]
+      interval: 2s
+      retries: 30
+
+  livekit:
+    image: livekit/livekit-server:latest
+    command: ["--config", "/etc/livekit.yaml"]
+    volumes: [./livekit.yaml:/etc/livekit.yaml:ro]
+    depends_on: [redis]
+
+  livekit-sip:
+    image: livekit/sip:latest
+    command: ["--config", "/etc/sip.yaml"]
+    volumes: [./sip.yaml:/etc/sip.yaml:ro]
+    depends_on: [redis, livekit]
+
+  control-api:
+    build: { context: ../.., dockerfile: apps/control-api/Dockerfile }
+    environment:
+      <<: *env
+      HOST: 0.0.0.0
+      PORT: "8080"
+    ports: ["127.0.0.1:18080:8080"]
+    volumes: [recordings:/recordings:ro]
+    depends_on:
+      postgres: { condition: service_healthy }
+      livekit: { condition: service_started }
+
+  voice-worker:
+    build: { context: ../.., dockerfile: apps/voice-worker/Dockerfile }
+    environment: *env
+    depends_on: [control-api, livekit]
+
+  recordings-init:
+    image: alpine:3
+    profiles: [recording]
+    command: ["sh", "-c", "chown 1001:0 /recordings && chmod 0755 /recordings"]
+    volumes: [recordings:/recordings]
+
+  egress:
+    image: livekit/egress:latest
+    profiles: [recording]
+    cap_add: [SYS_ADMIN]
+    environment:
+      EGRESS_CONFIG_FILE: /etc/egress.yaml
+    volumes: [./egress.yaml:/etc/egress.yaml:ro, recordings:/recordings]
+    depends_on:
+      recordings-init: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+      livekit: { condition: service_started }
+
+  callee:
+    build: ./sipp
+    command: ["-sn", "uas", "-i", "0.0.0.0", "-p", "5060", "-rtp_echo", "-trace_msg", "-message_file", "/tmp/callee.log"]
+
+  caller:
+    build: ./sipp
+    profiles: [tools]
+    command: ["livekit-sip:5060", "-sf", "inbound-caller.xml", "-inf", "caller.csv", "-s", "+918000000001", "-m", "1", "-timeout", "45s", "-timeout_error"]
+
+volumes:
+  recordings: {}
