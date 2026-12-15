@@ -406,7 +406,13 @@ export default defineAgent({
       await ctx.waitForParticipant(plan.participantIdentity);
       if (!(await waitUntilAnswered(ctx.room, plan.participantIdentity, 60_000))) return ctx.shutdown("not answered");
     }
-    if (kind !== "consult") await api.answered(plan.callId);
+    const answered =
+      kind === "consult"
+        ? Promise.resolve()
+        : api.answered(plan.callId).then(
+            () => {},
+            (error) => console.warn(`could not mark the call answered: ${(error as Error).message}`),
+          );
 
     const session = new voice.AgentSession({
       llm: new google.beta.realtime.RealtimeModel({
@@ -431,6 +437,7 @@ export default defineAgent({
     void runtime.enforceMaxDuration();
 
     if (plan.immediateTransfer) {
+      await answered;
       runtime.say("Hi, one moment while I connect you.");
       await runtime.transfer(`Call from ${plan.remoteNumber}.`, false).catch((error) => console.warn((error as Error).message));
       return;
