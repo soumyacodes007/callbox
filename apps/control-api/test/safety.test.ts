@@ -228,6 +228,27 @@ describe("events to Mates", () => {
   });
 });
 
+describe("outbound calls and Mates", () => {
+  test("an outbound call asks Mates for a token and keeps only the number's stranger tools", async () => {
+    const { service, principal, matesRequests, db } = await setup({
+      mates: (request) =>
+        request.path === "/api/agentphone/outbound"
+          ? { body: { callerTrust: "stranger", allowedTools: ["take_message", "agent_last_reply"], callToken: "outbound-token" } }
+          : { body: { ok: true, spokenHint: "Passed on." } },
+    });
+    const { principal: agent } = await principal();
+    const { callId } = await service.startOutbound(agent, { to: "+919876543210", goal: "Book a table" });
+    const handshake = matesRequests.find((request) => request.path === "/api/agentphone/outbound");
+    assert.ok(handshake && signatureValid(handshake));
+    const row = await db.query<{ allowed_tools: string[] }>("SELECT allowed_tools FROM calls WHERE id = $1", [callId]);
+    assert.deepEqual(row.rows[0]?.allowed_tools, ["take_message"]);
+    assert.equal(await code(service.tool(callId, { tool: "agent_last_reply" })), "forbidden");
+    await service.tool(callId, { tool: "take_message", args: { message: "Table for two" } });
+    const used = matesRequests.find((request) => request.path === "/api/agentphone/tools");
+    assert.equal(used?.headers.authorization, "Bearer outbound-token");
+  });
+});
+
 describe("restarts", () => {
   test("a pending warm transfer, the Mates token and PIN attempts survive a control-api restart", async () => {
     const { service, restart, db, numberId, calls, sent } = await setup({

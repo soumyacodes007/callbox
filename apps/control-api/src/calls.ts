@@ -540,6 +540,19 @@ export function createCallService(deps: Deps) {
         ],
       );
       if (body.matesCallToken) await saveToken(id, body.matesCallToken);
+      else {
+        const plan = await mates.outbound({ callId: id, fromNumber: number.e164, toNumber: to, timestamp: now().toISOString() });
+        if (plan?.callToken) {
+          await saveToken(id, plan.callToken);
+          const offered = body.allowTools ? plan.allowedTools.filter((tool) => body.allowTools?.includes(tool)) : plan.allowedTools;
+          await db.query("UPDATE calls SET allowed_tools = $2, mates_agent_id = $3, mates_thread_id = $4 WHERE id = $1", [
+            id,
+            effectiveTools(offered, number),
+            plan.agentId,
+            plan.threadId,
+          ]);
+        }
+      }
       await enqueueEvent(db, principal.tenantId, "call.started", { callId: id, direction: "outbound", fromNumber: number.e164, toNumber: to });
       try {
         await telephony.openRoom({

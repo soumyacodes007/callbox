@@ -35,6 +35,7 @@ export const STRANGER_PLAN: InboundPlan = {
 export type Mates = {
   enabled: boolean;
   inbound(input: { callId: string; fromNumber: string; toNumber: string; timestamp: string }): Promise<InboundPlan>;
+  outbound(input: { callId: string; fromNumber: string; toNumber: string; timestamp: string }): Promise<InboundPlan | null>;
   tool(callToken: string, input: { callId: string; tool: string; args: unknown }): Promise<ToolResult>;
   deliver(body: string): Promise<void>;
 };
@@ -47,6 +48,7 @@ export function createMates(options: { url?: string; secret?: string; fetch?: ty
     return {
       enabled: false,
       inbound: async () => STRANGER_PLAN,
+      outbound: async () => null,
       tool: async () => {
         throw new AppError(503, "mates_disabled", "Mates is not connected to this AgentPhone");
       },
@@ -80,6 +82,16 @@ export function createMates(options: { url?: string; secret?: string; fetch?: ty
       } catch (error) {
         log(`Mates inbound handshake failed, treating caller as a stranger: ${(error as Error).message}`);
         return STRANGER_PLAN;
+      }
+    },
+    async outbound(input) {
+      const body = JSON.stringify(input);
+      try {
+        const text = await post("/api/agentphone/outbound", body, signedHeaders(secret, body), 1500);
+        return inboundSchema.parse(JSON.parse(text));
+      } catch (error) {
+        log(`Mates outbound handshake failed, the call has no Mates tools: ${(error as Error).message}`);
+        return null;
       }
     },
     async tool(callToken, input) {

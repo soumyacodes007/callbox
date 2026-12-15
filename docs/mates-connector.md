@@ -1,10 +1,10 @@
 # Mates connector contract
 
-AgentPhone calls three endpoints on Mates. Mates never calls AgentPhone's worker routes. To control calls, Mates uses the public REST or MCP API with an `ap_live_` token.
+AgentPhone calls four endpoints on Mates. Mates never calls AgentPhone's worker routes. To control calls, Mates uses the public REST or MCP API with an `ap_live_` token.
 
 ## Signing
 
-The `inbound` and `events` requests carry two headers:
+The `inbound`, `outbound` and `events` requests carry two headers:
 
 ```http
 X-AgentPhone-Timestamp: <unix ms>
@@ -44,12 +44,18 @@ Mates replies within 1.5 s:
 - For strangers, AgentPhone uses only tools that appear in both `allowedTools` and the number's `stranger_tools`.
 - A timeout, an error or an invalid reply makes the caller a stranger with no tools.
 
+## POST /api/agentphone/outbound
+
+AgentPhone sends this signed request when it places a call, unless the `POST /v1/calls` request already carried a `matesCallToken`. The body and the reply have the same shape as `inbound`. The person being called is always a stranger, so Mates should offer only tools that are safe for strangers.
+
+AgentPhone keeps the tools that appear in all three lists: Mates' `allowedTools`, the number's `stranger_tools`, and the request's `allowTools` when it set one. A timeout or an error leaves the call with no Mates tools. The MCP tool `phone_call_start` never takes a token, so a model never sees one.
+
 ## POST /api/agentphone/tools
 
 AgentPhone sends this during a call:
 
 ```http
-Authorization: Bearer <callToken from the inbound reply, or matesCallToken from phone_call_start>
+Authorization: Bearer <callToken from the inbound or outbound reply, or matesCallToken from POST /v1/calls>
 ```
 
 ```json
@@ -100,9 +106,10 @@ Mates adds the call to the bound agent's conversation as untrusted content, neve
 
 Nod implements this contract in `src/server/agentphone.ts`. Its user docs are the **Phone calls** page in Nod's docs.
 
-- **Signature check:** `inbound` and `events` refuse a bad or stale signature with HTTP 401. Without `AGENTPHONE_WEBHOOK_SECRET`, all three routes answer 503.
-- **Owner match:** the caller ID must equal a number in `MATES_OWNER_PHONES`. A 10-digit number is read as `+91`.
+- **Signature check:** `inbound`, `outbound` and `events` refuse a bad or stale signature with HTTP 401. Without `AGENTPHONE_WEBHOOK_SECRET`, these routes and `tools` answer 503.
+- **Owner match:** the caller ID must equal one of the owner numbers in Settings, which start from `MATES_OWNER_PHONES`. A 10-digit number is read as `+91`.
 - **Call tokens:** random, stored only as a SHA-256 hash, bound to one call. Each lasts 20 minutes and allows 20 tool calls, or 3 for a stranger.
-- **Tools:** `agent_send_message` (owner; strangers when listed in `MATES_PHONE_STRANGER_TOOLS`) and `agent_last_reply` (owner only). Set the number's `stranger_tools` to match.
+- **Tools:** `agent_send_message` (owner; strangers and people the agent calls when **Messages from other callers** is on) and `agent_last_reply` (owner only). Set the number's `stranger_tools` to match.
 - **Events:** stored once per `id`. A `call.ended` with a transcript or summary starts a background `event` turn for the bound agent, with the call inside an untrusted block. No user-role message is written, so nothing from a call becomes owner evidence or a memory note.
-- **Not built yet:** tokens for calls the agent places (`matesCallToken`), and a settings screen. Configuration is through environment variables.
+- **Outbound calls:** `outbound` issues a stranger token for the phone agent with the stranger tools, so the person called can leave a message for the agent.
+- **Settings:** the owner numbers, the answering agent and the stranger tools are set in Mates under **Settings → Phone calls**. The environment variables are only the starting values.
