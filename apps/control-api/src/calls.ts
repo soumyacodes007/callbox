@@ -630,15 +630,16 @@ export function createCallService(deps: Deps) {
           call.id,
           now().toISOString(),
         ]);
-        if (!claimed.rows.length) throw new AppError(409, "already_taken_over", "This call has already been taken over");
-        try {
-          await telephony.send(call.livekit_room_name, { type: "takeover" });
-        } catch (error) {
-          await db.query("UPDATE calls SET taken_over_at = NULL WHERE id = $1", [call.id]);
-          throw error;
+        if (claimed.rows.length) {
+          try {
+            await telephony.send(call.livekit_room_name, { type: "takeover" });
+          } catch (error) {
+            await db.query("UPDATE calls SET taken_over_at = NULL WHERE id = $1", [call.id]);
+            throw error;
+          }
+          await addTurn(call.id, "system", "The owner took over the call.");
+          await enqueueEvent(db, call.tenant_id, "call.taken_over", { callId: call.id });
         }
-        await addTurn(call.id, "system", "The owner took over the call.");
-        await enqueueEvent(db, call.tenant_id, "call.taken_over", { callId: call.id });
       }
       const identity = mode === "takeover" ? OWNER_TAKEOVER : `owner-listen-${randomBytes(4).toString("hex")}`;
       const token = await telephony.joinToken({ roomName: call.livekit_room_name, identity, canPublish: mode === "takeover", ttlSec: 600 });

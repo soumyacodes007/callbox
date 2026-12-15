@@ -275,9 +275,11 @@ describe("call monitor and recordings", () => {
     const takeover = await service.join(owner, callId, "takeover");
     assert.equal(takeover.identity, "owner-takeover");
     assert.deepEqual(sent.map((entry) => entry.message), [{ type: "takeover" }]);
-    assert.equal(await code(service.join(owner, callId, "takeover")), "already_taken_over");
+    const rejoin = await service.join(owner, callId, "takeover");
+    assert.equal(rejoin.identity, "owner-takeover");
+    assert.equal(sent.length, 1);
     const grants = calls.filter((call) => call.op === "joinToken").map((call) => (call.args[0] as { canPublish: boolean }).canPublish);
-    assert.deepEqual(grants, [false, true]);
+    assert.deepEqual(grants, [false, true, true]);
     const { transcript } = await service.transcript(owner, callId);
     assert.ok(transcript.some((turn) => turn.speaker === "system" && turn.text === "The owner took over the call."));
   });

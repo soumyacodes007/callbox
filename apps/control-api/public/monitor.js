@@ -19,25 +19,35 @@ async function api(path, init = {}) {
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 const other = (call) => (call.direction === "inbound" ? call.from : call.to);
 
+const rows = new Map();
+
+function row(callId) {
+  if (!rows.has(callId)) {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    const who = document.createElement("strong");
+    const meta = document.createElement("span");
+    meta.className = "meta";
+    button.append(who, document.createElement("br"), meta);
+    button.addEventListener("click", () => select(callId));
+    item.append(button);
+    rows.set(callId, { item, button, who, meta });
+  }
+  return rows.get(callId);
+}
+
 function renderCalls(calls) {
   const list = $("calls");
-  list.replaceChildren(
-    ...calls.map((call) => {
-      const item = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.setAttribute("aria-current", String(call.callId === state.selected));
-      const who = document.createElement("strong");
-      who.textContent = other(call);
-      const meta = document.createElement("span");
-      meta.className = "meta";
-      meta.textContent = ` ${call.direction} · ${call.takenOverAt ? "taken over" : call.status} · ${clock(call.durationSec)}`;
-      button.append(who, document.createElement("br"), meta);
-      button.addEventListener("click", () => select(call.callId));
-      item.append(button);
-      return item;
-    }),
-  );
+  const items = calls.map((call) => {
+    const { item, button, who, meta } = row(call.callId);
+    button.setAttribute("aria-current", String(call.callId === state.selected));
+    who.textContent = other(call);
+    meta.textContent = ` ${call.direction} · ${call.takenOverAt ? "taken over" : call.status} · ${clock(call.durationSec)}`;
+    return item;
+  });
+  for (const id of rows.keys()) if (!calls.some((call) => call.callId === id)) rows.delete(id);
+  if (items.length !== list.children.length || items.some((item, index) => list.children[index] !== item)) list.replaceChildren(...items);
   $("no-calls").hidden = calls.length > 0;
 }
 
@@ -46,7 +56,8 @@ function renderDetail(detail) {
   $("detail-meta").textContent = `${detail.status}${detail.takenOverAt ? " · taken over" : ""} · ${clock(detail.durationSec ?? 0)}`;
   const active = detail.status === "in_progress";
   $("listen").disabled = !active || Boolean(state.room);
-  $("takeover").disabled = !active || Boolean(detail.takenOverAt) || state.mode === "takeover";
+  $("takeover").disabled = !active || state.mode === "takeover";
+  $("takeover").textContent = detail.takenOverAt && state.mode !== "takeover" ? "Rejoin as speaker" : "Take over";
   $("hangup").disabled = !active;
   $("transcript").replaceChildren(
     ...detail.transcript.map((turn) => {
@@ -93,7 +104,11 @@ async function join(mode) {
   )
     return;
   notice("");
+  let microphone = null;
   try {
+    if (mode === "takeover") {
+      microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
     if (state.room) await leave(false);
     const grant = await api(`/v1/calls/${state.selected}/${mode === "takeover" ? "takeover" : "monitor"}`, { method: "POST" });
     const { Room, RoomEvent, Track } = window.LivekitClient;
@@ -106,12 +121,16 @@ async function join(mode) {
     });
     await room.connect(grant.url, grant.token);
     await room.startAudio();
-    if (mode === "takeover") await room.localParticipant.setMicrophoneEnabled(true);
+    if (mode === "takeover") {
+      const [track] = microphone.getAudioTracks();
+      await room.localParticipant.publishTrack(track, { source: Track.Source.Microphone });
+    }
     state.room = room;
     state.mode = mode;
     $("leave").hidden = false;
     $("live").textContent = mode === "takeover" ? "You are on the call. The assistant is silent." : "Listening. The caller cannot hear you.";
   } catch (error) {
+    microphone?.getTracks().forEach((track) => track.stop());
     notice(`Could not ${mode === "takeover" ? "take over" : "listen"}: ${error.message}`);
   }
   await refreshDetail();
@@ -136,6 +155,7 @@ async function leave(ask = true) {
 
 async function hangUp() {
   if (!confirm("Hang up this call?")) return;
+  notice("");
   try {
     await api(`/v1/calls/${state.selected}/hangup`, { method: "POST", body: JSON.stringify({ reason: "hung up from the call monitor" }) });
     await leave(false);

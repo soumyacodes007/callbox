@@ -62,10 +62,10 @@ Forwarding changes (`forwarding:write`), SMS (`sms:send`) and listening to or ta
 Open `https://$PUBLIC_DOMAIN/monitor` and paste a token with `calls:read`, `calls:write` and `calls:monitor`. The page shows active calls and their live transcript. The token stays in the browser tab's session storage until you close the tab or select **Forget token**.
 
 - **Listen** joins the call muted. The caller can't hear you.
-- **Take over** silences the voice agent and connects your microphone to the caller. Only one person can take over a call. When you leave, the call hangs up.
+- **Take over** asks for your microphone first, then silences the voice agent and connects you to the caller. If the microphone is refused, nothing changes on the call. One speaker at a time: if your connection drops, **Rejoin as speaker** replaces it. When you leave, the call hangs up.
 - **Hang up** ends the call.
 
-The page needs `LIVEKIT_PUBLIC_URL`, the address browsers use to reach LiveKit, such as `wss://lk.example.com`. Its content policy allows scripts only from this server and connections only to this server and LiveKit. The call's transcript stays text: the page never renders it as HTML.
+The page needs `LIVEKIT_PUBLIC_URL`, the address browsers use to reach LiveKit, such as `wss://lk.example.com`. The local stack publishes LiveKit on `127.0.0.1`, so the page works at `http://127.0.0.1:18080/monitor`. The SIPp callee only echoes audio, and with no Gemini key nothing is sent, so LiveKit SIP ends a local call after about 30 s of silence. Its content policy allows scripts only from this server and connections only to this server and LiveKit. The call's transcript stays text: the page never renders it as HTML.
 
 The API behind it: `GET /v1/calls?active=true`, `POST /v1/calls/:id/monitor` and `POST /v1/calls/:id/takeover`. Both POST routes return a LiveKit URL and a 10-minute join token.
 
