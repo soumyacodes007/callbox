@@ -108,7 +108,7 @@ await step("owner takes over a live call, and leaving hangs it up", async () => 
     "await room.disconnect();",
     "process.exit(0);",
   ].join("\n");
-  compose(["run", "--rm", "--no-deps", "-e", `JOIN_URL=${grant.url}`, "-e", `JOIN_TOKEN=${grant.token}`, "voice-worker", "node", "--input-type=module", "-e", join]);
+  compose(["run", "--rm", "--no-deps", "-e", `JOIN_URL=${grant.url.replace("127.0.0.1", "livekit")}`, "-e", `JOIN_TOKEN=${grant.token}`, "voice-worker", "node", "--input-type=module", "-e", join]);
   const ended = await until("ended", async () => {
     const status = await call("GET", `/v1/calls/${callId}`, token);
     return status.status === "ended" ? status : null;

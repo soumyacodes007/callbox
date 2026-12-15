@@ -4,7 +4,7 @@ x-env: &env
   PUBLIC_DOMAIN: localhost
   DATABASE_URL: postgres://agentphone:local@postgres:5432/agentphone
   LIVEKIT_URL: ws://livekit:7880
-  LIVEKIT_PUBLIC_URL: ws://livekit:7880
+  LIVEKIT_PUBLIC_URL: ws://127.0.0.1:7880
   RECORDING_MODE: ${RECORDING_MODE:-carrier}
   LIVEKIT_API_KEY: devkey
   LIVEKIT_API_SECRET: local-dev-secret-0123456789abcdefghij
@@ -42,6 +42,7 @@ services:
     image: livekit/livekit-server:latest
     command: ["--config", "/etc/livekit.yaml"]
     volumes: [./livekit.yaml:/etc/livekit.yaml:ro]
+    ports: ["127.0.0.1:7880:7880", "127.0.0.1:7881:7881", "127.0.0.1:50000-50100:50000-50100/udp"]
     depends_on: [redis]
 
   livekit-sip:
