@@ -143,6 +143,7 @@ export async function deliverPending(db: Db, mates: Mates, now = new Date()): Pr
          next_attempt_at = now() + make_interval(secs => $3) WHERE id = $1`,
         [row.id, (error as Error).message.slice(0, 500), backoffSec],
       );
+      break;
     }
   }
   return delivered;

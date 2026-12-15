@@ -140,3 +140,9 @@ CREATE TABLE IF NOT EXISTS sms_messages (
 );
 
 CREATE INDEX IF NOT EXISTS sms_messages_token_idx ON sms_messages (token_id, created_at);
+
+CREATE INDEX IF NOT EXISTS calls_token_created_idx ON calls (token_id, created_at) WHERE direction = 'outbound';
+CREATE INDEX IF NOT EXISTS calls_warm_deadline_idx ON calls (warm_deadline) WHERE warm_deadline IS NOT NULL;
+CREATE INDEX IF NOT EXISTS calls_unnotified_idx ON calls (ended_at) WHERE mates_notified_at IS NULL;
+CREATE INDEX IF NOT EXISTS calls_unbilled_idx ON calls (cdr_next_attempt_at) WHERE carrier_cdr IS NULL AND answered_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS webhook_outbox_created_idx ON webhook_outbox (created_at);

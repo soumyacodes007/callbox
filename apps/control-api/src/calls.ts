@@ -137,6 +137,7 @@ const OWNER_TAKEOVER = "owner-takeover";
 const CDR_BACKOFF_MIN = [1, 2, 5, 10, 30];
 const WARM_TIMEOUT_MS = 45_000;
 const PIN_ATTEMPTS = 3;
+const OUTBOX_RETENTION_MS = 30 * 86_400_000;
 
 const iso = (value: Date | string | null) => (value === null ? null : new Date(value).toISOString());
 
@@ -807,11 +808,11 @@ export function createCallService(deps: Deps) {
       const plan = await mates.inbound({ callId: call.id, fromNumber: caller, toNumber: number.e164, timestamp: now().toISOString() });
       const tools = plan.callerTrust === "owner" ? plan.allowedTools : effectiveTools(plan.allowedTools, number);
       if (plan.callToken) await saveToken(call.id, plan.callToken);
-      await db.query(
-        `UPDATE calls SET caller_trust = $2, allowed_tools = $3, mates_agent_id = $4, mates_thread_id = $5, forwarding_rule_id = $6 WHERE id = $1`,
+      const fresh = (await one<CallRow>(
+        `UPDATE calls SET caller_trust = $2, allowed_tools = $3, mates_agent_id = $4, mates_thread_id = $5, forwarding_rule_id = $6
+         WHERE id = $1 RETURNING *`,
         [call.id, plan.callerTrust, tools, plan.agentId ?? number.default_agent_id, plan.threadId, decision.ruleId],
-      );
-      const fresh = await callById(call.id);
+      )) as CallRow;
       if (decision.action === "transfer") {
         return planFor(fresh, number, { transferOffered: "warm", immediateTransfer: true, greeting: plan.greetingPrompt ?? number.greeting });
       }
@@ -1000,7 +1001,10 @@ export function createCallService(deps: Deps) {
         });
         await db.query("UPDATE calls SET mates_notified_at = $2 WHERE id = $1", [call.id, at.toISOString()]);
       }
+    },
 
+    async sync() {
+      const at = now();
       const unbilled = (
         await db.query<CallRow>(
           `SELECT * FROM calls WHERE status IN ('ended','failed') AND answered_at IS NOT NULL AND carrier_cdr IS NULL
@@ -1040,6 +1044,7 @@ export function createCallService(deps: Deps) {
       }
 
       await deliverPending(db, mates, at);
+      await db.query("DELETE FROM webhook_outbox WHERE created_at < $1", [new Date(at.getTime() - OUTBOX_RETENTION_MS).toISOString()]);
     },
 
   };

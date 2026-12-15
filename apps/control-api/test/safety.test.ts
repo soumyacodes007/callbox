@@ -199,11 +199,23 @@ describe("events to Mates", () => {
     clock = new Date("2026-12-15T10:01:00Z");
     await service.roomEvent({ event: "room_finished", roomName: "call-_e", participantIdentity: null });
     await service.tick();
+    await service.sync();
     const events = matesRequests.filter((request) => request.path === "/api/agentphone/events");
     const ended = events.map((request) => JSON.parse(request.body)).find((event) => event.type === "call.ended");
     assert.equal(ended.data.durationSec, 60);
     assert.equal(ended.data.transcript[0].text, "Please ask Asha to call back.");
     assert.ok(events.every(signatureValid));
+  });
+
+  test("an unreachable Mates costs one delivery attempt per sync, not one per event", async () => {
+    const { service, matesRequests } = await setup({
+      mates: (request) => (request.path === "/api/agentphone/events" ? { status: 503, body: {} } : { body: { callerTrust: "stranger" } }),
+    });
+    for (const room of ["call-_o1", "call-_o2", "call-_o3"]) {
+      await service.inbound({ roomName: room, callerNumber: STRANGER, didNumber: DID, participantIdentity: "sip_caller" });
+    }
+    await service.sync();
+    assert.equal(matesRequests.filter((request) => request.path === "/api/agentphone/events").length, 1);
   });
 
   test("signatures reject tampering and replays", () => {

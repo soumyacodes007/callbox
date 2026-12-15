@@ -81,7 +81,7 @@ Every event has the same envelope:
 { "id": "uuid", "type": "call.ended", "tenantId": "default", "createdAt": "ISO time", "data": {} }
 ```
 
-Deliveries are retried for up to 12 attempts, with backoff starting at 10 s and capped at 1 h. Mates should de-duplicate on `id`.
+AgentPhone sends queued events every 15 s, oldest first. Deliveries are retried for up to 12 attempts, with backoff starting at 10 s and capped at 1 h. When a delivery fails, the rest of that round waits for the next one. Events are deleted 30 days after they were queued, delivered or not. Mates should de-duplicate on `id`.
 
 | Type | `data` |
 | --- | --- |
