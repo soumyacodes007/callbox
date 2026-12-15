@@ -190,13 +190,14 @@ describe("forwarding", () => {
 
 describe("events to Mates", () => {
   test("call.ended carries the transcript and is delivered signed", async () => {
-    let clock = new Date("2026-12-15T10:00:00Z");
+    const start = Date.now() + 60_000;
+    let clock = new Date(start);
     const { service, matesRequests } = await setup({ now: () => clock });
     const plan = await service.inbound({ roomName: "call-_e", callerNumber: STRANGER, didNumber: DID, participantIdentity: "sip_caller" });
     await service.answered(plan.callId);
     await service.turn(plan.callId, { speaker: "caller", text: "Please ask Asha to call back." });
     await service.summary(plan.callId, { summary: "Caller wants a callback." });
-    clock = new Date("2026-12-15T10:01:00Z");
+    clock = new Date(start + 60_000);
     await service.roomEvent({ event: "room_finished", roomName: "call-_e", participantIdentity: null });
     await service.tick();
     await service.sync();
