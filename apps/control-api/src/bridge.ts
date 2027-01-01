@@ -367,7 +367,7 @@ export function createStreamBridge(options: {
         hangupUrl: urls.hangupUrl(callId),
         timeLimit: maxDurationSec,
         record: attributes?.record === "true" && !options.recordLocally,
-        machineDetection: true,
+        machineDetection: attributes?.machineDetection === "true",
       });
       await service().recordCarrierCallId(callId, callUuid);
     },
