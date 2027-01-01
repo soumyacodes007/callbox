@@ -8,6 +8,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { createBridge, readOptions } from "../src/bridge.ts";
+import { followEvents, type ChannelMessage } from "../src/channel.ts";
 
 test("forwards the bearer token and proxies tools to the remote endpoint", async () => {
   const seen: string[] = [];
@@ -50,4 +51,35 @@ test("forwards the bearer token and proxies tools to the remote endpoint", async
 test("refuses to start without a URL or an ap_live_ token", () => {
   assert.throws(() => readOptions({ AGENTPHONE_API_KEY: "ap_live_x" }), /AGENTPHONE_URL/);
   assert.throws(() => readOptions({ AGENTPHONE_URL: "https://x", AGENTPHONE_API_KEY: "sk-live" }), /ap_live_/);
+});
+
+test("the channel forwards owner requests, and resumes after a dropped connection without repeating them", async () => {
+  const resumedFrom: Array<string | undefined> = [];
+  const event = (seq: number, type: string, data: unknown) => `id: ${seq}\nevent: ${type}\ndata: ${JSON.stringify({ seq, callId: "c1", type, data })}\n\n`;
+  const http = createServer((req, res) => {
+    resumedFrom.push(req.headers["last-event-id"] as string | undefined);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    if (resumedFrom.length === 1) {
+      const text = `retry: 3000\n\n${event(1, "call.status", {})}${event(2, "owner.request", { requestId: "r1", question: "Is 6 fine?" })}`;
+      res.write(text.slice(0, 60));
+      res.end(text.slice(60));
+    } else res.write(event(3, "call.ended", { summary: "Booked" }));
+  });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  const { port } = http.address() as AddressInfo;
+  const pushed: ChannelMessage[] = [];
+  const stop = new AbortController();
+  const push = async (message: ChannelMessage) => {
+    pushed.push(message);
+    if (pushed.length === 2) stop.abort();
+  };
+  await followEvents({ url: `http://127.0.0.1:${port}`, apiKey: "ap_live_test" }, push, () => {}, stop.signal);
+  http.closeAllConnections();
+  http.close();
+  assert.deepEqual(pushed.map((message) => message.meta), [
+    { event: "owner_request", call_id: "c1", request_id: "r1" },
+    { event: "call_ended", call_id: "c1" },
+  ]);
+  assert.match(pushed[0]!.content, /Is 6 fine\?/);
+  assert.deepEqual(resumedFrom, [undefined, "2"]);
 });

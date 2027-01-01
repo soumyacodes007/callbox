@@ -20,6 +20,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentphone -d agentphone"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   livekit:
     <<: *host
@@ -67,12 +72,15 @@ services:
     environment:
       HOST: 127.0.0.1
       PORT: "8080"
+      TELEPHONY_MODE: livekit
       LIVEKIT_URL: ws://127.0.0.1:7880
       DATABASE_URL: postgres://agentphone:${POSTGRES_PASSWORD}@127.0.0.1:5432/agentphone
       RECORDINGS_DIR: /recordings
     volumes:
       - ./data/recordings:/recordings:ro
-    depends_on: [postgres, livekit]
+    depends_on:
+      postgres: { condition: service_healthy }
+      livekit: { condition: service_started }
 
   voice-worker:
     <<: *host

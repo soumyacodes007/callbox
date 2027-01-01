@@ -3,12 +3,19 @@ import { ListUpdate, RoomAgentDispatch, RoomConfiguration, SIPTransport } from "
 import { SipClient } from "livekit-server-sdk";
 import { loadConfig } from "./config.ts";
 import { createPgDb, migrate } from "./db.ts";
-import { parseE164 } from "./phone.ts";
 
 const config = loadConfig();
-const numbers = [...new Set([config.VOBIZ_DEFAULT_NUMBER, ...config.VOBIZ_EXTRA_NUMBERS].map(parseE164))];
-const sip = new SipClient(config.LIVEKIT_URL.replace(/^ws(s?):\/\//, "http$1://"), config.LIVEKIT_API_KEY, config.LIVEKIT_API_SECRET);
-const sipDomain = config.VOBIZ_SIP_DOMAIN.replace(/^sip:/, "").replace(/[:;].*$/, "");
+if (config.TELEPHONY_MODE !== "livekit") {
+  throw new Error("bootstrap-trunks is only needed in TELEPHONY_MODE=livekit (stream mode registers numbers on startup).");
+}
+if (!config.VOBIZ_SIGNALING_CIDRS.length && process.env.ALLOW_UNRESTRICTED_SIP_INGRESS !== "1") {
+  throw new Error(
+    "VOBIZ_SIGNALING_CIDRS is empty. Set VOBIZ_SIGNALING_CIDRS to Vobiz's SIP signaling IPs (or set ALLOW_UNRESTRICTED_SIP_INGRESS=1 for local dev only).",
+  );
+}
+const numbers = config.PHONE_NUMBERS;
+const sip = new SipClient(config.LIVEKIT_URL!.replace(/^ws(s?):\/\//, "http$1://"), config.LIVEKIT_API_KEY!, config.LIVEKIT_API_SECRET!);
+const sipDomain = config.VOBIZ_SIP_DOMAIN;
 
 const replaceList = (items: string[]) => new ListUpdate(items.length ? { set: items } : { clear: true });
 
@@ -56,7 +63,7 @@ const dispatch = await sip.createSipDispatchRule(
   },
 );
 
-const db = createPgDb(config.DATABASE_URL);
+const db = createPgDb(config.DATABASE_URL!);
 await migrate(db);
 for (const [index, number] of numbers.entries()) {
   await db.query(

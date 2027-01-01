@@ -10,7 +10,7 @@ export type ControlMessage =
   | { type: "hold"; reason: string }
   | { type: "transfer_accepted" }
   | { type: "transfer_declined"; reason: string }
-  | { type: "pin_result"; verified: boolean }
+  | { type: "note"; text: string }
   | { type: "takeover" };
 
 export type RoomEvent = {
@@ -123,7 +123,7 @@ export function createLiveKitTelephony(options: { url: string; apiKey: string; a
       try {
         await rooms.deleteRoom(roomName);
       } catch (error) {
-        if (!/not.?found/i.test((error as Error).message)) throw telephonyError("Closing the call room", error);
+        if ((error as { code?: string }).code !== "not_found") throw telephonyError("Closing the call room", error);
       }
     },
 

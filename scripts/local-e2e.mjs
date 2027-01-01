@@ -161,7 +161,7 @@ if (recording) {
   });
 }
 
-await step("events were queued for Mates", async () => {
+await step("events were queued for the backend", async () => {
   const types = sql("SELECT string_agg(DISTINCT event_type, ',' ORDER BY event_type) FROM webhook_outbox");
   for (const type of ["call.started", "call.answered", "call.transferred"]) {
     if (!types.includes(type)) throw new Error(`missing ${type} in ${types}`);

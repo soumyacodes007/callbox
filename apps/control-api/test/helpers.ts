@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { createCallService, type ServiceConfig } from "../src/calls.ts";
+import { createMcpGateway } from "../src/mcp-client.ts";
+import { createSecretBox } from "../src/secrets.ts";
 import { createPgDb, migrate, type Db } from "../src/db.ts";
 import type { ControlMessage, Telephony } from "../src/livekit.ts";
-import { createMates } from "../src/mates.ts";
+import { createBackend } from "../src/backend.ts";
 import { verify } from "../src/signing.ts";
 import { createApiToken, authenticate, AGENT_SCOPES, type Scope } from "../src/tokens.ts";
-import type { Carrier } from "../src/vobiz.ts";
+import type { Carrier } from "../src/carriers/types.ts";
 
 export const WEBHOOK_SECRET = "w".repeat(40);
 export const WORKER_SECRET = "s".repeat(40);
@@ -79,10 +81,10 @@ export const carrier: Carrier = {
   listNumbers: async () => [],
 };
 
-export type MatesRequest = { path: string; headers: Record<string, string>; body: string };
+export type BackendRequest = { path: string; headers: Record<string, string>; body: string };
 
-export function fakeMatesFetch(reply: (request: MatesRequest) => { status?: number; body: unknown }) {
-  const requests: MatesRequest[] = [];
+export function fakeBackendFetch(reply: (request: BackendRequest) => { status?: number; body: unknown }) {
+  const requests: BackendRequest[] = [];
   const fetchImpl = (async (url: string, init: RequestInit) => {
     const request = {
       path: new URL(url).pathname,
@@ -96,11 +98,12 @@ export function fakeMatesFetch(reply: (request: MatesRequest) => { status?: numb
   return { fetchImpl, requests };
 }
 
-export function signatureValid(request: MatesRequest): boolean {
+export function signatureValid(request: BackendRequest): boolean {
   return verify(WEBHOOK_SECRET, request.body, request.headers["x-agentphone-signature"], request.headers["x-agentphone-timestamp"]).ok;
 }
 
 export const serviceConfig: ServiceConfig = {
+  TELEPHONY_MODE: "livekit",
   AGENT_NAME: "agentphone-worker",
   VOBIZ_SIP_DOMAIN: "tr_test.sip.vobiz.ai",
   DIAL_ALLOWED_PREFIXES: ["+91"],
@@ -113,6 +116,14 @@ export const serviceConfig: ServiceConfig = {
   LIVEKIT_PUBLIC_URL: "wss://livekit.example.test",
   RECORDING_MODE: "egress",
   RECORDINGS_DIR: "/recordings",
+  RECORDING_NOTICE: undefined,
+  MAX_CALL_MINUTES_PER_DAY: 0,
+  MAX_SPEND_INR_PER_DAY: 0,
+  OWNER_NUMBERS: [],
+  ASK_OWNER: true,
+  CALLING_HOURS: undefined,
+  TIMEZONE: "Asia/Kolkata",
+  ALLOW_LOCAL_MCP: true,
 };
 
 export async function setup(
@@ -120,22 +131,25 @@ export async function setup(
     referFails?: boolean;
     participantPresent?: boolean;
     recordingFails?: boolean;
-    mates?: (request: MatesRequest) => { status?: number; body: unknown };
+    backend?: (request: BackendRequest) => { status?: number; body: unknown };
     now?: () => Date;
     config?: Partial<ServiceConfig>;
   } = {},
 ) {
   const db = await testDb();
   const { telephony, calls, sent } = fakeTelephony(options);
-  const matesFetch = fakeMatesFetch(options.mates ?? (() => ({ body: { callerTrust: "stranger" } })));
-  const mates = createMates({ url: "https://mates.test", secret: WEBHOOK_SECRET, fetch: matesFetch.fetchImpl });
+  const backendFetch = fakeBackendFetch(options.backend ?? (() => ({ body: { callerTrust: "stranger" } })));
+  const box = createSecretBox(WORKER_SECRET);
+  const backend = createBackend({ db, box, defaultTenant: "tenant-a", url: "https://backend.test", secret: WEBHOOK_SECRET, fetch: backendFetch.fetchImpl });
   const build = () =>
     createCallService({
       db,
       config: { ...serviceConfig, ...options.config },
       telephony,
       carrier,
-      mates,
+      backend,
+      box,
+      mcp: createMcpGateway({ allowLoopback: true }),
       now: options.now,
       log: () => {},
     });
@@ -150,7 +164,7 @@ export async function setup(
     const { token } = await createApiToken(db, { tenantId, name: `t-${randomUUID()}`, scopes });
     return { token, principal: await authenticate(db, `Bearer ${token}`) };
   };
-  return { db, service, restart: build, calls, sent, numberId, principal, matesRequests: matesFetch.requests, mates };
+  return { db, service, restart: build, calls, sent, numberId, principal, backendRequests: backendFetch.requests, backend };
 }
 
 export async function addRule(db: Db, numberId: string, rule: Record<string, unknown>) {

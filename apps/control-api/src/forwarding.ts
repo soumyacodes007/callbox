@@ -5,10 +5,19 @@ export const RULE_KINDS = ["blocklist", "vip_bypass", "always_forward", "schedul
 export type RuleKind = (typeof RULE_KINDS)[number];
 export type TransferMode = "cold" | "warm";
 
-const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use 24-hour HH:MM");
+export function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use 24-hour HH:MM");
 
 export const scheduleSchema = z.object({
-  timezone: z.string().default("Asia/Kolkata"),
+  timezone: z.string().refine(isTimeZone, "Use an IANA time zone, for example Asia/Kolkata").default("Asia/Kolkata"),
   days: z.array(z.number().int().min(1).max(7)).min(1).default([1, 2, 3, 4, 5, 6, 7]),
   start: clock,
   end: clock,

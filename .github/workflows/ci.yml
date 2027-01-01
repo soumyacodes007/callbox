@@ -29,7 +29,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm test
+      - run: pnpm --filter @agentphone/mcp build
       - name: Control API tests against real Postgres
         run: pnpm --filter @agentphone/control-api test
         env:
           TEST_DATABASE_URL: postgres://agentphone:test@127.0.0.1:5432/agentphone_test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f apps/control-api/Dockerfile .
+      - run: docker build -f apps/voice-worker/Dockerfile .

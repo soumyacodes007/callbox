@@ -10,6 +10,8 @@ export const SCOPES = [
   "forwarding:read",
   "forwarding:write",
   "sms:send",
+  "owner:answer",
+  "webhooks:write",
 ] as const;
 
 export type Scope = (typeof SCOPES)[number];

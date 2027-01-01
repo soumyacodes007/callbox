@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CHANNEL_INSTRUCTIONS } from "./channel.ts";
 
 export type BridgeOptions = { url: string; apiKey: string; fetch?: typeof fetch };
 
@@ -13,11 +14,11 @@ export function readOptions(env: NodeJS.ProcessEnv): BridgeOptions {
   return { url, apiKey };
 }
 
-export function createBridge(options: BridgeOptions): Server {
+export function createBridge(options: BridgeOptions, channel = false): Server {
   let client: Promise<Client> | null = null;
   const remote = () => {
     client ??= (async () => {
-      const next = new Client({ name: "agentphone-mcp", version: "0.1.0" });
+      const next = new Client({ name: "agentphone-mcp", version: "0.2.0" });
       const transport = new StreamableHTTPClientTransport(new URL(`${options.url}/mcp`), {
         requestInit: { headers: { authorization: `Bearer ${options.apiKey}` } },
         fetch: options.fetch,
@@ -33,7 +34,12 @@ export function createBridge(options: BridgeOptions): Server {
     return client;
   };
 
-  const server = new Server({ name: "agentphone", version: "0.1.0" }, { capabilities: { tools: {} } });
+  const server = new Server(
+    { name: "agentphone", version: "0.2.0" },
+    channel
+      ? { capabilities: { tools: {}, experimental: { "claude/channel": {} } }, instructions: CHANNEL_INSTRUCTIONS }
+      : { capabilities: { tools: {} } },
+  );
   server.setRequestHandler(ListToolsRequestSchema, async (request) => (await remote()).listTools(request.params));
   server.setRequestHandler(CallToolRequestSchema, async (request) => (await remote()).callTool(request.params));
   return server;

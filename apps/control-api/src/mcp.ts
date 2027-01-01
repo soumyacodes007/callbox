@@ -24,12 +24,12 @@ const callId = z.string().uuid().describe("The callId returned by phone_call_sta
 const e164 = z.string().min(5).max(32);
 
 export function buildMcpServer(service: CallService, principal: Principal): McpServer {
-  const server = new McpServer({ name: "agentphone", version: "0.1.0" });
+  const server = new McpServer({ name: "callbox", version: "0.2.0" });
 
   server.registerTool(
     "phone_numbers_list",
     {
-      description: "List the phone numbers this AgentPhone can call from, with their forwarding modes.",
+      description: "List the phone numbers Callbox can call from, with their forwarding modes.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -50,11 +50,63 @@ export function buildMcpServer(service: CallService, principal: Principal): McpS
         context: z.string().max(4000).optional().describe("Facts the voice agent may share during the call"),
         maxDurationSec: z.number().int().min(30).max(3600).optional(),
         record: z.boolean().optional(),
-        allowTools: z.array(z.string()).max(20).optional().describe("Limit the Mates tools the voice agent may use mid-call to these"),
+        allowTools: z.array(z.string()).max(20).optional().describe("Limit the backend tools the voice agent may use mid-call to these"),
+        mcpServers: z
+          .array(z.string().min(1).max(48))
+          .max(10)
+          .optional()
+          .describe("Names of registered external MCP servers from phone_mcp_servers_list whose tools the voice agent can invoke mid-call"),
+        outputSchema: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe("JSON Schema of an object to fill from the call, returned as outcome.result with transcript citations"),
+        scheduledAt: z.string().optional().describe("ISO 8601 time with offset to place the call later, at most 30 days ahead"),
+        idempotencyKey: z.string().min(8).max(100).optional().describe("Reuse the same key when retrying so the person is called only once"),
       },
       annotations: { destructiveHint: false, openWorldHint: true },
     },
     (input) => run(() => service.startOutbound(principal, input)),
+  );
+
+  server.registerTool(
+    "phone_calls_list",
+    {
+      description: "List recent inbound and outbound calls with status, duration, summary, carrier cost and recording link.",
+      inputSchema: {
+        active: z.boolean().optional().describe("Set true to return only active calls in progress"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    ({ active }) => run(() => service.listCalls(principal, active ? { active: "true" } : {})),
+  );
+
+  server.registerTool(
+    "phone_mcp_servers_list",
+    {
+      description: "List external MCP servers registered on Callbox that can be attached to calls via phone_call_start(mcpServers).",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () => run(() => service.listMcpServers(principal)),
+  );
+
+  server.registerTool(
+    "phone_mcp_server_connect",
+    {
+      description:
+        "Connect or update an external Streamable HTTP MCP server on Callbox so voice calls can use its allowlisted tools mid-call. Needs the forwarding:write scope.",
+      inputSchema: {
+        name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/i).describe("Short name such as posthog or demo-posthog"),
+        url: z.string().min(8).max(500).describe("HTTPS Streamable HTTP MCP endpoint URL"),
+        authHeader: z.string().min(1).max(4000).optional().describe("Optional Authorization header, e.g. Bearer ..."),
+        allowedTools: z.array(z.string().min(1).max(120)).min(1).max(50).describe("Explicit allowlist of read-only tool names to expose mid-call"),
+        writeTools: z.array(z.string().min(1).max(120)).max(50).optional().describe("Tools requiring live owner approval before running"),
+        trustMode: z.enum(["outbound_only", "owner_only", "all"]).optional().describe("Which calls may use this server (default outbound_only)"),
+        enabled: z.boolean().optional(),
+      },
+      annotations: { destructiveHint: true, openWorldHint: true },
+    },
+    (input) => run(() => service.setMcpServer(principal, input)),
   );
 
   server.registerTool(
@@ -90,6 +142,37 @@ export function buildMcpServer(service: CallService, principal: Principal): McpS
       annotations: { destructiveHint: false, openWorldHint: true },
     },
     ({ callId: id, digits }) => run(() => service.dtmf(principal, id, digits)),
+  );
+
+  server.registerTool(
+    "phone_call_whisper",
+    {
+      description: "Send a private note to the voice agent on an active call. The other person does not hear it.",
+      inputSchema: { callId, text: z.string().min(1).max(1000) },
+      annotations: { destructiveHint: false, openWorldHint: true },
+    },
+    ({ callId: id, text }) => run(() => service.whisper(principal, id, text)),
+  );
+
+  server.registerTool(
+    "phone_owner_requests_list",
+    {
+      description: "List questions and tool approvals that voice agents on live calls are waiting on. They expire after two minutes.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () => run(() => service.listOwnerRequests(principal)),
+  );
+
+  server.registerTool(
+    "phone_owner_request_answer",
+    {
+      description:
+        "Answer a pending request with the owner's own decision. Needs the owner:answer scope, which agent tokens do not get by default. Never decide on the owner's behalf.",
+      inputSchema: { requestId: z.string().uuid(), decision: z.enum(["approve", "deny"]), answer: z.string().max(1000).optional() },
+      annotations: { destructiveHint: true, openWorldHint: true },
+    },
+    ({ requestId, ...rest }) => run(() => service.answerOwnerRequest(principal, requestId, rest)),
   );
 
   server.registerTool(
@@ -155,7 +238,7 @@ export function buildMcpServer(service: CallService, principal: Principal): McpS
   server.registerTool(
     "phone_sms_send",
     {
-      description: "Send a short SMS from one of the AgentPhone numbers. Needs the sms:send scope. Indian SMS also needs DLT registration on the carrier.",
+      description: "Send a short SMS from one of the Callbox numbers. Needs the sms:send scope. Indian SMS also needs DLT registration on the carrier.",
       inputSchema: { to: e164, from: e164.optional(), text: z.string().min(1).max(640) },
       annotations: { destructiveHint: false, openWorldHint: true },
     },

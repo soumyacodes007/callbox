@@ -1,7 +1,8 @@
 {
-  "name": "@mates/agentphone-mcp",
-  "version": "0.1.0",
+  "name": "@agentphone/mcp",
+  "version": "0.2.0",
   "description": "MCP server that gives an agent AgentPhone's phone tools using only AGENTPHONE_URL and AGENTPHONE_API_KEY",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "agentphone-mcp": "dist/index.js"

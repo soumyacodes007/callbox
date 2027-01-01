@@ -3,25 +3,32 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "node --env-file-if-exists=../../.env src/main.ts",
+    "setup:carrier": "node --env-file-if-exists=../../.env src/setup-carrier.ts",
+    "setup:vobiz": "node --env-file-if-exists=../../.env src/setup-carrier.ts",
     "start": "node src/main.ts",
-    "bootstrap:trunks": "node src/bootstrap-trunks.ts",
-    "token:create": "node src/create-token.ts",
+    "bootstrap:trunks": "node --env-file-if-exists=../../.env src/bootstrap-trunks.ts",
+    "number:configure": "node --env-file-if-exists=../../.env src/configure-number.ts",
+    "token:create": "node --env-file-if-exists=../../.env src/create-token.ts",
     "check": "tsc -p tsconfig.json",
     "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
+    "@agentphone/voice-core": "workspace:*",
+    "@electric-sql/pglite": "^0.6.3",
     "@livekit/protocol": "1.56.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "fastify": "^5.12.9",
     "livekit-client": "^2.26.3",
     "livekit-server-sdk": "^2.20.2",
     "pg": "^8.23.1",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.3",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.0.2"
   }
 }

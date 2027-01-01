@@ -1,4 +1,5 @@
 packages:
+  - packages/voice-core
   - apps/control-api
   - apps/voice-worker
   - apps/mcp-cli

@@ -6,4 +6,7 @@ node_modules/
 __pycache__/
 *.pyc
 dist/
+data/
+.data/
+apps/*/data/
 deploy/data/

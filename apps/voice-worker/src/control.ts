@@ -1,4 +1,4 @@
-import type { Plan } from "./prompts.ts";
+import type { CallerMessage, VoicePlan } from "@agentphone/voice-core";
 
 export class ControlError extends Error {
   readonly status: number;
@@ -37,7 +37,7 @@ export class ControlApi {
         method,
         headers: { authorization: `Bearer ${this.#secret}`, "content-type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(20_000),
       });
     } catch (error) {
       throw new ControlError(0, "control_unreachable", `${method} ${path} failed: ${(error as Error).message}`);
@@ -54,11 +54,11 @@ export class ControlApi {
   }
 
   inbound(roomName: string, callerNumber: string, didNumber: string, participantIdentity: string) {
-    return this.#send<Plan>("POST", "/internal/calls/inbound", { roomName, callerNumber, didNumber, participantIdentity });
+    return this.#send<VoicePlan>("POST", "/internal/calls/inbound", { roomName, callerNumber, didNumber, participantIdentity });
   }
 
   plan(callId: string, kind: "outbound" | "consult") {
-    return this.#send<Plan>("GET", `/internal/calls/${callId}/plan?kind=${kind}`);
+    return this.#send<VoicePlan>("GET", `/internal/calls/${callId}/plan?kind=${kind}`);
   }
 
   answered(callId: string) {
@@ -82,7 +82,26 @@ export class ControlApi {
   }
 
   pin(callId: string, pin: string) {
-    return this.#send<{ verified: boolean; attemptsLeft: number }>("POST", `/internal/calls/${callId}/pin`, { pin });
+    return this.#send<{ verified: boolean; attemptsLeft: number; confirming?: boolean; tools?: string[] }>("POST", `/internal/calls/${callId}/pin`, { pin });
+  }
+
+  message(callId: string, message: CallerMessage) {
+    return this.#send("POST", `/internal/calls/${callId}/messages`, message);
+  }
+
+  externalTool(callId: string, name: string, args: Record<string, unknown>) {
+    return this.#send<{ ok: boolean; pending?: boolean; output?: string; error?: string }>("POST", `/internal/calls/${callId}/external-tools`, {
+      name,
+      args,
+    });
+  }
+
+  askOwner(callId: string, question: string) {
+    return this.#send("POST", `/internal/calls/${callId}/ask-owner`, { question });
+  }
+
+  doNotCall(callId: string, reason: string) {
+    return this.#send("POST", `/internal/calls/${callId}/do-not-call`, { reason });
   }
 
   tool(callId: string, tool: string, args: Record<string, unknown>) {

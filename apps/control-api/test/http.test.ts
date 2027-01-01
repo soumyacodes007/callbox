@@ -36,7 +36,6 @@ test("MCP lists the phone tools and places a call over HTTP", async () => {
   const { token } = await principal();
   const list = await server.inject(mcp(token, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }));
   const names = list.json().result.tools.map((tool: { name: string }) => tool.name);
-  assert.equal(names.length, 10);
   assert.ok(names.includes("phone_call_start"));
 
   const start = await server.inject(

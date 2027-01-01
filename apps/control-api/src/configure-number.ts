@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
-import { hashPin } from "./calls.ts";
-import { createPgDb, migrate } from "./db.ts";
+import { migrate, openDb } from "./db.ts";
 import { parseE164 } from "./phone.ts";
+import { hashPin } from "./pin.ts";
 
 const { values } = parseArgs({
   options: {
@@ -18,8 +18,6 @@ const { values } = parseArgs({
 });
 
 if (!values.number) throw new Error("Pass --number +91XXXXXXXXXX");
-const url = process.env.DATABASE_URL;
-if (!url) throw new Error("DATABASE_URL is not set");
 
 const readStdin = async () => {
   const chunks: Buffer[] = [];
@@ -42,11 +40,11 @@ if (values.record) updates.recording_enabled = values.record === "true";
 const columns = Object.keys(updates);
 if (!columns.length) throw new Error("Nothing to change");
 
-const db = createPgDb(url);
+const db = openDb({ databaseUrl: process.env.DATABASE_URL, pgliteDataDir: process.env.PGLITE_DATA_DIR });
 await migrate(db);
 const { rows } = await db.query(
   `UPDATE phone_numbers SET ${columns.map((column, index) => `${column} = $${index + 2}`).join(", ")} WHERE e164 = $1 RETURNING e164`,
   [parseE164(values.number), ...columns.map((column) => updates[column])],
 );
-console.log(rows.length ? `Updated ${values.number}: ${columns.join(", ")}` : `${values.number} is not provisioned; run bootstrap:trunks first`);
+console.log(rows.length ? `Updated ${values.number}: ${columns.join(", ")}` : `${values.number} is not provisioned; start AgentPhone once with it in PHONE_NUMBERS, or run bootstrap:trunks in LiveKit mode`);
 await db.close();

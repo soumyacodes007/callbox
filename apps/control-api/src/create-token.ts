@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { createPgDb, migrate } from "./db.ts";
+import { migrate, openDb } from "./db.ts";
 import { AGENT_SCOPES, createApiToken, isScope, revokeApiToken, type Scope } from "./tokens.ts";
 
 const { values } = parseArgs({
@@ -11,16 +11,14 @@ const { values } = parseArgs({
   },
 });
 
-const url = process.env.DATABASE_URL;
-if (!url) throw new Error("DATABASE_URL is not set");
-const db = createPgDb(url);
+const db = openDb({ databaseUrl: process.env.DATABASE_URL, pgliteDataDir: process.env.PGLITE_DATA_DIR });
 await migrate(db);
 
 if (values.revoke) {
   const done = await revokeApiToken(db, values.tenant, values.revoke);
   console.log(done ? `Revoked token ${values.revoke}` : `No active token ${values.revoke} in tenant ${values.tenant}`);
 } else {
-  if (!values.name) throw new Error("Pass --name, for example --name mates-koda");
+  if (!values.name) throw new Error("Pass --name, for example --name my-agent");
   const requested = values.scopes ? values.scopes.split(",").map((scope) => scope.trim()) : AGENT_SCOPES;
   const unknown = requested.filter((scope) => !isScope(scope));
   if (unknown.length) throw new Error(`Unknown scopes: ${unknown.join(", ")}`);

@@ -1,0 +1,58 @@
+name: agentphone
+
+x-host: &host
+  network_mode: host
+  restart: unless-stopped
+
+services:
+  postgres:
+    <<: *host
+    image: postgres:17-alpine
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    environment:
+      POSTGRES_USER: agentphone
+      POSTGRES_DB: agentphone
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentphone -d agentphone"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  recordings-init:
+    image: alpine:3
+    command: ["chown", "1000:1000", "/recordings"]
+    volumes: [./data/recordings:/recordings]
+
+  control-api:
+    <<: *host
+    build:
+      context: ..
+      dockerfile: apps/control-api/Dockerfile
+    env_file: ../.env
+    environment:
+      HOST: 127.0.0.1
+      PORT: "8080"
+      TELEPHONY_MODE: stream
+      RECORDING_MODE: local
+      DATABASE_URL: postgres://agentphone:${POSTGRES_PASSWORD}@127.0.0.1:5432/agentphone
+      RECORDINGS_DIR: /recordings
+      AGENTPHONE_WORKER_SECRET: ${AGENTPHONE_WORKER_SECRET:?set AGENTPHONE_WORKER_SECRET in .env}
+    volumes:
+      - ./data/recordings:/recordings
+    depends_on:
+      postgres: { condition: service_healthy }
+      recordings-init: { condition: service_completed_successfully }
+
+  caddy:
+    <<: *host
+    image: caddy:2-alpine
+    env_file: ../.env
+    volumes:
+      - ./Caddyfile.stream:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+      - ./data/caddy-config:/config
+    depends_on:
+      - control-api
